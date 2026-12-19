@@ -1,0 +1,46 @@
+name: Build and publish Docker Hub images
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set image tag
+        run: echo "IMAGE_TAG=${GITHUB_SHA::8}" >> "$GITHUB_ENV"
+
+      - name: Build images
+        run: |
+          docker build -t siddartha6174/splitease-frontend:"$IMAGE_TAG" apps/frontend
+          docker build -t siddartha6174/splitease-auth-service:"$IMAGE_TAG" apps/auth-service
+          docker build -t siddartha6174/splitease-expense-service:"$IMAGE_TAG" apps/expense-service
+
+      - name: Scan images with Trivy
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.58.1 image --exit-code 1 --severity HIGH,CRITICAL siddartha6174/splitease-frontend:"$IMAGE_TAG"
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.58.1 image --exit-code 1 --severity HIGH,CRITICAL siddartha6174/splitease-auth-service:"$IMAGE_TAG"
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.58.1 image --exit-code 1 --severity HIGH,CRITICAL siddartha6174/splitease-expense-service:"$IMAGE_TAG"
+
+      - name: Log in to Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: siddartha6174
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Push commit and latest tags
+        run: |
+          for image in splitease-frontend splitease-auth-service splitease-expense-service; do
+            docker tag "siddartha6174/$image:$IMAGE_TAG" "siddartha6174/$image:latest"
+            docker push "siddartha6174/$image:$IMAGE_TAG"
+            docker push "siddartha6174/$image:latest"
+          done

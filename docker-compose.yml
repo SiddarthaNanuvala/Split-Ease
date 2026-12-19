@@ -1,0 +1,57 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: splitease
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-local-dev-only}
+      POSTGRES_DB: postgres
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./db/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U splitease"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  auth-service:
+    build: ./apps/auth-service
+    environment:
+      PORT: 4001
+      DATABASE_URL: postgres://splitease:${POSTGRES_PASSWORD:-local-dev-only}@db:5432/auth
+      JWT_PRIVATE_KEY_PATH: /run/secrets/jwt_private.pem
+      JWT_PUBLIC_KEY_PATH: /run/secrets/jwt_public.pem
+    ports:
+      - "4001:4001"
+    volumes:
+      - ./dev-keys:/run/secrets:ro
+    depends_on:
+      db:
+        condition: service_healthy
+
+  expense-service:
+    build: ./apps/expense-service
+    environment:
+      PORT: 4002
+      DATABASE_URL: postgres://splitease:${POSTGRES_PASSWORD:-local-dev-only}@db:5432/expenses
+      JWT_PUBLIC_KEY_PATH: /run/secrets/jwt_public.pem
+    ports:
+      - "4002:4002"
+    volumes:
+      - ./dev-keys:/run/secrets:ro
+    depends_on:
+      db:
+        condition: service_healthy
+
+  frontend:
+    build: ./apps/frontend
+    ports:
+      - "8080:8080"
+    depends_on:
+      - auth-service
+      - expense-service
+
+volumes:
+  postgres-data:
